@@ -58,6 +58,24 @@ const mockResponse = () => {
   return res;
 };
 
+const mockPopulateChain = (result) => ({
+  populate: jest.fn().mockReturnValue({
+    populate: jest.fn().mockResolvedValue(result),
+  }),
+});
+
+const mockSortPopulateChain = (result) => ({
+  sort: jest.fn().mockReturnValue({
+    populate: jest.fn().mockResolvedValue(result),
+  }),
+});
+
+const mockPopulateSortChain = (result) => ({
+  populate: jest.fn().mockReturnValue({
+    sort: jest.fn().mockResolvedValue(result),
+  }),
+});
+
 beforeAll(() => {
   process.env.JWT_SECRET = 'test-secret';
   process.env.RAZORPAY_KEY_ID = 'key_id';
@@ -84,6 +102,18 @@ describe('Auth Controller', () => {
     expect(mockUserModel.findOne).toHaveBeenCalledWith({ email: 'test@example.com' });
     expect(res.status).toHaveBeenCalledWith(201);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'User registered successfully', token: 'jwt-token' }));
+  });
+
+  test('registerUser returns 500 when database fails', async () => {
+    mockUserModel.findOne.mockRejectedValue(new Error('DB error'));
+
+    const req = { body: { name: 'Test', email: 'test@example.com', password: 'password' } };
+    const res = mockResponse();
+
+    await authController.registerUser(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 
   test('registerUser returns 400 when user already exists', async () => {
@@ -137,6 +167,18 @@ describe('Auth Controller', () => {
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ message: 'Login successful', token: 'jwt-token' }));
   });
+
+  test('loginUser returns 500 when database fails', async () => {
+    mockUserModel.findOne.mockRejectedValue(new Error('DB error'));
+
+    const req = { body: { email: 'test@example.com', password: 'password' } };
+    const res = mockResponse();
+
+    await authController.loginUser(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
 });
 
 describe('Product Controller', () => {
@@ -154,6 +196,18 @@ describe('Product Controller', () => {
     expect(res.json).toHaveBeenCalledWith(product);
   });
 
+  test('createProduct returns 500 when database fails', async () => {
+    mockProductModel.create.mockRejectedValue(new Error('DB error'));
+
+    const req = { body: { name: 'Test Product' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await productController.createProduct(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
   test('getProducts returns products and totalProducts count', async () => {
     const products = [{ name: 'A' }, { name: 'B' }];
     mockProductModel.find.mockResolvedValue(products);
@@ -165,6 +219,35 @@ describe('Product Controller', () => {
 
     expect(mockProductModel.find).toHaveBeenCalledWith({});
     expect(res.json).toHaveBeenCalledWith({ products, totalProducts: 2 });
+  });
+
+  test('getProducts builds filters from keyword, category, and brand query params', async () => {
+    const products = [{ name: 'A' }];
+    mockProductModel.find.mockResolvedValue(products);
+
+    const req = { query: { keyword: 'Test', category: 'Shirts', brand: 'Acme' } };
+    const res = mockResponse();
+
+    await productController.getProducts(req, res);
+
+    expect(mockProductModel.find).toHaveBeenCalledWith({
+      name: { $regex: 'Test', $options: 'i' },
+      category: 'Shirts',
+      brand: 'Acme',
+    });
+    expect(res.json).toHaveBeenCalledWith({ products, totalProducts: 1 });
+  });
+
+  test('getProducts returns 500 when database fails', async () => {
+    mockProductModel.find.mockRejectedValue(new Error('DB error'));
+
+    const req = { query: {} };
+    const res = mockResponse();
+
+    await productController.getProducts(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 
   test('getProductById returns 404 when product missing', async () => {
@@ -189,6 +272,18 @@ describe('Product Controller', () => {
     await productController.getProductById(req, res);
 
     expect(res.json).toHaveBeenCalledWith(product);
+  });
+
+  test('getProductById returns 500 when database fails', async () => {
+    mockProductModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' } };
+    const res = mockResponse();
+
+    await productController.getProductById(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 
   test('createProductReview handles not found product', async () => {
@@ -240,6 +335,18 @@ describe('Product Controller', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, message: 'Review added successfully' });
   });
 
+  test('createProductReview returns 500 when database fails', async () => {
+    mockProductModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' }, body: { rating: 4, comment: 'Nice' }, user: { _id: 'user1', name: 'Tester' } };
+    const res = mockResponse();
+
+    await productController.createProductReview(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
   test('updateProduct returns 404 when product missing', async () => {
     mockProductModel.findById.mockResolvedValue(null);
     const req = { params: { id: 'prod1' }, body: {} };
@@ -274,6 +381,48 @@ describe('Product Controller', () => {
     expect(res.json).toHaveBeenCalledWith('updated');
   });
 
+  test('updateProduct keeps existing values when no updates are provided', async () => {
+    const product = {
+      name: 'A',
+      brand: 'B',
+      category: 'C',
+      description: 'D',
+      price: 1,
+      stock: 1,
+      sizes: ['M'],
+      images: ['img.jpg'],
+      save: jest.fn().mockResolvedValue('updated'),
+    };
+    mockProductModel.findById.mockResolvedValue(product);
+
+    const req = { params: { id: 'prod1' }, body: {} };
+    const res = mockResponse();
+
+    await productController.updateProduct(req, res);
+
+    expect(product.name).toBe('A');
+    expect(product.brand).toBe('B');
+    expect(product.category).toBe('C');
+    expect(product.description).toBe('D');
+    expect(product.price).toBe(1);
+    expect(product.stock).toBe(1);
+    expect(product.sizes).toEqual(['M']);
+    expect(product.images).toEqual(['img.jpg']);
+    expect(res.json).toHaveBeenCalledWith('updated');
+  });
+
+  test('updateProduct returns 500 when database fails', async () => {
+    mockProductModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' }, body: { name: 'Updated' } };
+    const res = mockResponse();
+
+    await productController.updateProduct(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
   test('deleteProduct returns 404 when product missing', async () => {
     mockProductModel.findById.mockResolvedValue(null);
     const req = { params: { id: 'prod1' } };
@@ -295,6 +444,18 @@ describe('Product Controller', () => {
 
     expect(product.deleteOne).toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: 'Product deleted successfully' });
+  });
+
+  test('deleteProduct returns 500 when database fails', async () => {
+    mockProductModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' } };
+    const res = mockResponse();
+
+    await productController.deleteProduct(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 });
 
@@ -337,6 +498,34 @@ describe('Cart Controller', () => {
     await cartController.addToCart(req, res);
 
     expect(user.cart[0].quantity).toBe(3);
+    expect(res.json).toHaveBeenCalledWith({ message: 'Product added to cart', cart: user.cart });
+  });
+
+  test('addToCart adds new product with default quantity when not provided', async () => {
+    const user = { cart: [], save: jest.fn() };
+    mockUserModel.findById.mockResolvedValue(user);
+    mockProductModel.findById.mockResolvedValue({ _id: 'prod1' });
+
+    const req = { body: { productId: 'prod1' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.addToCart(req, res);
+
+    expect(user.cart).toEqual([{ product: 'prod1', quantity: 1 }]);
+    expect(res.json).toHaveBeenCalledWith({ message: 'Product added to cart', cart: user.cart });
+  });
+
+  test('addToCart increments quantity by one when quantity is missing', async () => {
+    const user = { cart: [{ product: 'prod1', quantity: 1 }], save: jest.fn() };
+    mockUserModel.findById.mockResolvedValue(user);
+    mockProductModel.findById.mockResolvedValue({ _id: 'prod1' });
+
+    const req = { body: { productId: 'prod1' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.addToCart(req, res);
+
+    expect(user.cart[0].quantity).toBe(2);
     expect(res.json).toHaveBeenCalledWith({ message: 'Product added to cart', cart: user.cart });
   });
 
@@ -389,6 +578,54 @@ describe('Cart Controller', () => {
 
     expect(user.cart[0].quantity).toBe(5);
     expect(res.json).toHaveBeenCalledWith(user.cart);
+  });
+
+  test('addToCart returns 500 when database fails', async () => {
+    mockUserModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { body: { productId: 'prod1', quantity: 1 }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.addToCart(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('getCart returns 500 when database fails', async () => {
+    mockUserModel.findById.mockReturnValue({ populate: jest.fn().mockRejectedValue(new Error('DB error')) });
+
+    const req = { user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.getCart(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('removeFromCart returns 500 when database fails', async () => {
+    mockUserModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.removeFromCart(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('updateCartQuantity returns 500 when database fails', async () => {
+    mockUserModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' }, body: { quantity: 5 }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await cartController.updateCartQuantity(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 });
 
@@ -458,6 +695,42 @@ describe('Wishlist Controller', () => {
     expect(user.wishlist).toEqual(['prod2']);
     expect(res.json).toHaveBeenCalledWith({ message: 'Product removed from wishlist', wishlist: user.wishlist });
   });
+
+  test('addToWishlist returns 500 when database fails', async () => {
+    mockUserModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { body: { productId: 'prod1' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await wishlistController.addToWishlist(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('getWishlist returns 500 when database fails', async () => {
+    mockUserModel.findById.mockReturnValue({ populate: jest.fn().mockRejectedValue(new Error('DB error')) });
+
+    const req = { user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await wishlistController.getWishlist(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('removeFromWishlist returns 500 when database fails', async () => {
+    mockUserModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'prod1' }, user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await wishlistController.removeFromWishlist(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
 });
 
 describe('Order Controller', () => {
@@ -505,6 +778,26 @@ describe('Order Controller', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, order });
   });
 
+  test('createOrder returns 500 when database fails', async () => {
+    mockOrderModel.create.mockRejectedValue(new Error('DB error'));
+
+    const req = {
+      body: {
+        orderItems: [{ product: 'prod1', quantity: 1 }],
+        shippingAddress: { address: '123 St', city: 'City', postalCode: '12345', country: 'IN' },
+        paymentMethod: 'COD',
+        totalPrice: 100,
+      },
+      user: { _id: 'user1' },
+    };
+    const res = mockResponse();
+
+    await orderController.createOrder(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ success: false, message: 'DB error' });
+  });
+
   test('getMyOrders returns orders list', async () => {
     const orders = [{ _id: 'order1' }];
     mockOrderModel.find.mockReturnValue({ sort: jest.fn().mockReturnValue({ populate: jest.fn().mockResolvedValue(orders) }) });
@@ -517,8 +810,20 @@ describe('Order Controller', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, count: orders.length, orders });
   });
 
+  test('getMyOrders returns 500 when database fails', async () => {
+    mockOrderModel.find.mockReturnValue({ sort: jest.fn().mockReturnValue({ populate: jest.fn().mockRejectedValue(new Error('DB error')) }) });
+
+    const req = { user: { _id: 'user1' } };
+    const res = mockResponse();
+
+    await orderController.getMyOrders(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ success: false, message: 'DB error' });
+  });
+
   test('getOrderById returns 404 when order missing', async () => {
-    mockOrderModel.findById.mockReturnValue({ populate: jest.fn().mockResolvedValue(null) });
+    mockOrderModel.findById.mockReturnValue(mockPopulateChain(null));
     const req = { params: { id: 'order1' } };
     const res = mockResponse();
 
@@ -530,8 +835,7 @@ describe('Order Controller', () => {
 
   test('getOrderById returns order when found', async () => {
     const order = { _id: 'order1' };
-    const populate = jest.fn().mockResolvedValue(order);
-    mockOrderModel.findById.mockReturnValue({ populate });
+    mockOrderModel.findById.mockReturnValue(mockPopulateChain(order));
 
     const req = { params: { id: 'order1' } };
     const res = mockResponse();
@@ -539,6 +843,18 @@ describe('Order Controller', () => {
     await orderController.getOrderById(req, res);
 
     expect(res.json).toHaveBeenCalledWith({ success: true, order });
+  });
+
+  test('getOrderById returns 500 when database fails', async () => {
+    mockOrderModel.findById.mockReturnValue({ populate: jest.fn().mockReturnValue({ populate: jest.fn().mockRejectedValue(new Error('DB error')) }) });
+
+    const req = { params: { id: 'order1' } };
+    const res = mockResponse();
+
+    await orderController.getOrderById(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ success: false, message: 'DB error' });
   });
 
   test('getAllOrders returns all orders', async () => {
@@ -551,6 +867,18 @@ describe('Order Controller', () => {
     await orderController.getAllOrders(req, res);
 
     expect(res.json).toHaveBeenCalledWith({ success: true, count: orders.length, orders });
+  });
+
+  test('getAllOrders returns 500 when database fails', async () => {
+    mockOrderModel.find.mockReturnValue({ populate: jest.fn().mockReturnValue({ sort: jest.fn().mockRejectedValue(new Error('DB error')) }) });
+
+    const req = {};
+    const res = mockResponse();
+
+    await orderController.getAllOrders(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
   });
 
   test('markOrderPaid returns 404 when order missing', async () => {
@@ -605,6 +933,42 @@ describe('Order Controller', () => {
     expect(res.json).toHaveBeenCalledWith({ success: true, order });
   });
 
+  test('markOrderPaid returns 500 when database fails', async () => {
+    mockOrderModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'order1' } };
+    const res = mockResponse();
+
+    await orderController.markOrderPaid(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('markOrderDelivered returns 500 when database fails', async () => {
+    mockOrderModel.findById.mockRejectedValue(new Error('DB error'));
+
+    const req = { params: { id: 'order1' } };
+    const res = mockResponse();
+
+    await orderController.markOrderDelivered(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
+  test('getDashboardStats returns 500 when database fails', async () => {
+    mockProductModel.countDocuments.mockRejectedValue(new Error('DB error'));
+
+    const req = {};
+    const res = mockResponse();
+
+    await orderController.getDashboardStats(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'DB error' });
+  });
+
   test('getDashboardStats returns aggregated totals', async () => {
     mockProductModel.countDocuments.mockResolvedValue(5);
     mockUserModel.countDocuments.mockResolvedValue(3);
@@ -631,5 +995,17 @@ describe('Payment Controller', () => {
 
     expect(mockRazorpayOrderCreate).toHaveBeenCalledWith({ amount: 50000, currency: 'INR', receipt: expect.stringContaining('receipt_') });
     expect(res.json).toHaveBeenCalledWith({ id: 'razorpay_order_1', amount: 50000 });
+  });
+
+  test('createRazorpayOrder returns 500 when Razorpay fails', async () => {
+    mockRazorpayOrderCreate.mockRejectedValue(new Error('Razorpay error'));
+
+    const req = { body: { amount: 500 } };
+    const res = mockResponse();
+
+    await paymentController.createRazorpayOrder(req, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ message: 'Razorpay error' });
   });
 });
